@@ -20,8 +20,11 @@ use SilverStripe\i18n\i18n;
 
 /**
  * Applied to {@link \SilverStripe\SiteConfig\SiteConfig}. Holds the shop's central identity (name, legal name, VAT,
- * contact details, logo) and a single structured store address, shared by other modules (invoicing seller, shipping
- * labels sender, …). Address labels/formatting come from {@link \SilverShop\AddressFormats}.
+ * registration number, contact details, logo) and a single structured store address, shared by other modules (invoicing
+ * seller, shipping labels sender, …). Address labels/formatting come from {@link \SilverShop\AddressFormats}.
+ *
+ * The legal name is the name of the business as registered (an invoice needs it); the shop name is the public (trade) name.
+ * The registration number is the number at the chamber of commerce, with its name per country (`registration_labels`).
  *
  * @property \SilverStripe\SiteConfig\SiteConfig $owner
  * @property string $ShopName
@@ -35,6 +38,7 @@ use SilverStripe\i18n\i18n;
  * @property string $StoreCity
  * @property string $StoreRegion
  * @property string $StoreCountryCode
+ * @property string $RegistrationNumber
  * @property int $LogoID
  * @method Image Logo()
  */
@@ -52,6 +56,20 @@ class StoreProfileExtension extends Extension
         'StoreCity' => 'Varchar(255)',
         'StoreRegion' => 'Varchar(100)',
         'StoreCountryCode' => 'Varchar(2)',
+        // The number at the chamber of commerce or the trade register (KVK, KBO/BCE, HRB, SIREN/SIRET, RCS).
+        'RegistrationNumber' => 'Varchar(50)',
+    ];
+
+    /**
+     * The name of the registration number per country (ISO code). A country that is not here: "Registration number".
+     */
+    private static array $registration_labels = [
+        'NL' => 'KVK',
+        'BE' => 'KBO/BCE',
+        'DE' => 'HRB',
+        'FR' => 'SIREN/SIRET',
+        'LU' => 'RCS',
+        'AT' => 'FN',
     ];
 
     private static array $has_one = [
@@ -70,8 +88,18 @@ class StoreProfileExtension extends Extension
             HeaderField::create('StoreIdentityHeader', _t(self::class . '.Identity', 'Shop identity')),
             TextField::create('ShopName', _t(self::class . '.ShopName', 'Shop name'))
                 ->setDescription(_t(self::class . '.ShopNameDesc', 'Public name. Defaults to the site title when blank.')),
-            TextField::create('LegalName', _t(self::class . '.LegalName', 'Legal / trading name')),
+            TextField::create('LegalName', _t(self::class . '.LegalName', 'Legal name'))
+                ->setDescription(_t(
+                    self::class . '.LegalNameDesc',
+                    'As registered, e.g. "Example Trading B.V.". Printed first on invoices; the shop name follows as "trading as" '
+                    . 'when it is different.'
+                )),
             TextField::create('VatNumber', _t(self::class . '.VatNumber', 'VAT / tax number')),
+            TextField::create('RegistrationNumber', $this->StoreRegistrationLabel())
+                ->setDescription(_t(
+                    self::class . '.RegistrationNumberDesc',
+                    'The number at the chamber of commerce or the trade register, printed on invoices.'
+                )),
             EmailField::create('ContactEmail', _t(self::class . '.ContactEmail', 'Contact email')),
             TextField::create('ContactPhone', _t(self::class . '.ContactPhone', 'Contact phone')),
             $logo = UploadField::create('Logo', _t(self::class . '.Logo', 'Logo')),
@@ -97,6 +125,44 @@ class StoreProfileExtension extends Extension
 
         $tab = $fields->fieldByName('Root.Shop') ? 'Root.Shop.ShopTabs.StoreProfile' : 'Root.StoreProfile';
         $fields->addFieldsToTab($tab, array_merge($identity, $address));
+    }
+
+    /**
+     * The label of the registration number for the shop's country: "Registration number (KVK)". The short name alone with
+     * `$short`.
+     */
+    public function StoreRegistrationLabel(bool $short = false): string
+    {
+        $labels = (array) $this->getOwner()->config()->get('registration_labels');
+        $name = (string) ($labels[strtoupper((string) $this->getOwner()->StoreCountryCode)] ?? '');
+        if ($short) {
+            return $name;
+        }
+
+        return $name !== ''
+            ? _t(self::class . '.RegistrationNumberOf', 'Registration number ({name})', ['name' => $name])
+            : _t(self::class . '.RegistrationNumber', 'Registration number');
+    }
+
+    /**
+     * The legal name, falling back to the shop name and then the site title. For documents that need the legal name.
+     */
+    public function StoreLegalName(): string
+    {
+        return (string) ($this->getOwner()->LegalName
+            ?: $this->getOwner()->ShopName
+            ?: $this->getOwner()->Title);
+    }
+
+    /**
+     * The shop name when it is not the legal name (to print as "trading as"), else empty.
+     */
+    public function StoreTradingName(): string
+    {
+        $legal = trim((string) $this->getOwner()->LegalName);
+        $shop = trim((string) $this->getOwner()->ShopName);
+
+        return $legal !== '' && $shop !== '' && mb_strtolower($legal) !== mb_strtolower($shop) ? $shop : '';
     }
 
     /**

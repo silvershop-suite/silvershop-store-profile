@@ -58,6 +58,45 @@ class StoreProfileTest extends SapphireTest
         $this->assertStringNotContainsString('<img', $brand);
     }
 
+    /**
+     * An invoice needs the legal name; the shop name is the trade name, printed next to it only when it is another name.
+     */
+    public function testLegalNameComesFirst(): void
+    {
+        $config = SiteConfig::create(['Title' => 'My Shop', 'ShopName' => 'Koffie & Co', 'LegalName' => 'Bonen Handel B.V.']);
+        $config->write();
+
+        $this->assertSame('Bonen Handel B.V.', $config->StoreLegalName());
+        $this->assertSame('Koffie & Co', $config->StoreTradingName());
+        // As before, for emails and labels.
+        $this->assertSame('Koffie & Co', $config->StoreProfileName());
+
+        $config->ShopName = 'bonen handel b.v.';
+        $this->assertSame('', $config->StoreTradingName(), 'the same name is not printed twice');
+        $config->LegalName = '';
+        $config->ShopName = 'Koffie & Co';
+        $this->assertSame('Koffie & Co', $config->StoreLegalName(), 'without a legal name: the shop name');
+        $this->assertSame('', $config->StoreTradingName());
+    }
+
+    public function testRegistrationNumberHasTheNameOfItsCountry(): void
+    {
+        $config = SiteConfig::create(['Title' => 'My Shop', 'StoreCountryCode' => 'NL', 'RegistrationNumber' => '12345678']);
+        $config->write();
+
+        $this->assertSame('KVK', $config->StoreRegistrationLabel(true));
+        $this->assertSame('Registration number (KVK)', $config->StoreRegistrationLabel());
+        $this->assertSame('Registration number (KBO/BCE)', $config->update(['StoreCountryCode' => 'BE'])->StoreRegistrationLabel());
+        $this->assertSame('HRB', $config->update(['StoreCountryCode' => 'DE'])->StoreRegistrationLabel(true));
+        $this->assertSame('SIREN/SIRET', $config->update(['StoreCountryCode' => 'FR'])->StoreRegistrationLabel(true));
+        $this->assertSame('RCS', $config->update(['StoreCountryCode' => 'LU'])->StoreRegistrationLabel(true));
+        $this->assertSame('Registration number', $config->update(['StoreCountryCode' => 'US'])->StoreRegistrationLabel());
+
+        $fields = $config->update(['StoreCountryCode' => 'NL'])->getCMSFields();
+        $this->assertSame('Registration number (KVK)', $fields->dataFieldByName('RegistrationNumber')?->Title());
+        $this->assertSame('Legal name', $fields->dataFieldByName('LegalName')?->Title());
+    }
+
     public function testEmailBrandEscapesName(): void
     {
         $config = SiteConfig::create(['ShopName' => 'Tom & Jerry']);
