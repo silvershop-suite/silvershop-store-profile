@@ -97,6 +97,36 @@ class StoreProfileTest extends SapphireTest
         $this->assertSame('Legal name', $fields->dataFieldByName('LegalName')?->Title());
     }
 
+    /**
+     * The details company law asks on business documents in some countries: only those that are filled in, in a fixed order.
+     */
+    public function testCompanyDetails(): void
+    {
+        $config = SiteConfig::create(['Title' => 'My Shop', 'StoreCountryCode' => 'DE']);
+        $config->write();
+        $this->assertSame([], $config->StoreCompanyDetails());
+
+        $config->update([
+            'BankAccount' => ' DE89 3704 0044 0532 0130 00 ',
+            'LegalForm' => 'GmbH',
+            'RegisterCourt' => 'Amtsgericht München',
+            'Directors' => 'Erika Muster, Max Muster',
+            'ShareCapital' => '',
+        ]);
+        $this->assertSame([
+            'LegalForm' => 'GmbH',
+            'RegisterCourt' => 'Amtsgericht München',
+            'Directors' => 'Erika Muster, Max Muster',
+            'BankAccount' => 'DE89 3704 0044 0532 0130 00',
+        ], $config->StoreCompanyDetails());
+
+        $fields = $config->getCMSFields();
+        foreach (['TaxNumber', 'LegalForm', 'RegisteredOffice', 'RegisterCourt', 'Directors', 'ShareCapital', 'BankAccount'] as $name) {
+            $this->assertNotNull($fields->dataFieldByName($name), $name . ' is in the CMS');
+        }
+        $this->assertSame('Register court', $fields->dataFieldByName('RegisterCourt')->Title());
+    }
+
     public function testEmailBrandEscapesName(): void
     {
         $config = SiteConfig::create(['ShopName' => 'Tom & Jerry']);
